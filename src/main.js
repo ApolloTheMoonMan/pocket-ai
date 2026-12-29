@@ -1,6 +1,6 @@
 import { chats, settings, saveSettings, resetSettings } from './store.js';
 import { markdown } from './markdown.js';
-import { BRAINS } from './models.js';
+import { BRAINS, sizeOf } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -39,7 +39,17 @@ let chat = null, busy = false, photo = null, recorder = null, wakeLock = null;
 const fresh = () => ({ id: crypto.randomUUID(), title: '', updated: Date.now(), messages: [] });
 const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const isPhone = /iPhone|iPad/.test(navigator.userAgent);
-const ready = () => !!settings.brainReady[settings.size];
+// Left behind only if the app was closed while the AI was loading, usually by iOS to free memory.
+let crashed = localStorage.getItem('loading');
+localStorage.removeItem('loading');
+const ready = () => !!settings.brainReady[settings.size] && crashed !== settings.size;
+async function loadBrain() {
+  const { size } = settings;
+  localStorage.setItem('loading', size);
+  try { await ask('loadBrain', { size }); } finally { localStorage.removeItem('loading'); }
+  crashed = null;
+  saveSettings({ brainReady: { ...settings.brainReady, [size]: true } });
+}
 
 function status(text = '', error = false) {
   $('status').textContent = text;
@@ -50,7 +60,7 @@ function friendly(e) {
   const m = e.message || String(e);
   if (m === 'no-gpu') return 'This device or browser cannot run the AI. It needs iOS 26 or later.';
   if (/fetch|network|load failed|locate file/i.test(m)) return 'The download failed. Check your connection and try again.';
-  if (/memory|alloc|buffer|device.*lost/i.test(m)) return 'Your phone ran out of memory. Close other apps, or pick the Standard model in Settings.';
+  if (/memory|alloc|buffer|device.*lost/i.test(m)) return 'Your phone ran out of memory. Close other apps, or pick the Light model in Settings.';
   if (/quota/i.test(m)) return 'There is not enough free storage on your phone.';
   return `Something went wrong: ${m}`;
 }
@@ -95,7 +105,7 @@ function setup() {
       el('p', { textContent: 'Tap Share in Safari, then Add to Home Screen. Open Pocket AI from its new icon to finish setting up. The Home Screen app keeps its own storage, so download the AI there.' }));
     return box;
   }
-  const btn = el('button', { className: 'primary', textContent: 'Download the AI' });
+  const btn = el('button', { className: 'primary', textContent: crashed ? 'Try again' : `Download the AI (${gb(sizeOf(BRAINS[settings.size]))})` });
   const bar = el('progress', { max: 100, value: 0, hidden: true });
   const note = el('p', { textContent: 'Use Wi-Fi and keep this screen open. You only do this once per model.' });
   btn.onclick = async () => {
@@ -112,6 +122,14 @@ function setup() {
       btn.textContent = 'Try again'; btn.hidden = false; bar.hidden = true;
     } finally { onProgress = null; }
   };
+  if (crashed) {
+    const light = el('button', { className: 'primary', textContent: 'Use the Light model', onclick: () => { crashed = null; saveSettings({ size: 'light' }); render(); if (ready()) loadBrain().catch((e) => status(friendly(e), true)); } });
+    box.append(el('h2', { textContent: 'The AI did not finish loading' }),
+      el('p', { textContent: `The ${BRAINS[crashed].label} model probably needed more memory than your phone allows. Close other apps and try again${crashed === 'light' ? '.' : `, or use the Light model (${gb(sizeOf(BRAINS.light))}).`}` }));
+    if (crashed !== 'light') box.append(light, el('p'));
+    box.append(btn, bar, note);
+    return box;
+  }
   box.append(el('h2', { textContent: 'Your AI, on your phone' }),
     el('p', { textContent: 'It chats, writes, looks at photos and listens. After one download it works offline, and what you type, say or show it stays on this phone.' }), btn, bar, note);
   return box;
@@ -122,9 +140,7 @@ async function download(what) {
   await keepAwake(true);
   try {
     if (what === 'brain') {
-      const size = settings.size;
-      await ask('loadBrain', { size });
-      saveSettings({ brainReady: { ...settings.brainReady, [size]: true } });
+      await loadBrain();
     } else { await ask('loadEars'); saveSettings({ earsReady: true }); }
   } finally { keepAwake(false); }
 }
@@ -347,7 +363,9 @@ $('export').onclick = async () => {
 };
 $('freeUp').onclick = async () => {
   if (busy || !confirm('Delete the downloaded AI models? You will need the internet to download them again.')) return;
+  worker.terminate();
   await caches.delete('transformers-cache');
+  await (await navigator.storage.getDirectory()).removeEntry('models', { recursive: true }).catch(() => {});
   saveSettings({ brainReady: {}, earsReady: false });
   location.reload();
 };
@@ -363,8 +381,10 @@ for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.c
 for (const d of document.querySelectorAll('dialog')) d.onclick = (e) => { if (e.target === d) d.close(); };
 
 // ---------- Start ----------
+// The first version saved weights in a way that used too much memory. Remove those copies.
+caches.open('transformers-cache').then(async (c) => { for (const k of await c.keys()) if (k.url.endsWith('.onnx_data')) await c.delete(k); }).catch(() => {});
 if (import.meta.env.PROD) navigator.serviceWorker?.register('./sw.js');
 chat = fresh();
 render();
 // Load the AI as soon as the app opens, so it is warm by the time the first question is typed.
-if (ready()) ask('loadBrain', { size: settings.size }).catch((e) => status(friendly(e), true));
+if (ready()) loadBrain().catch((e) => status(friendly(e), true));

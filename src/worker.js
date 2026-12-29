@@ -1,12 +1,12 @@
 import {
-  env, pipeline, AutoProcessor, Qwen3_5ForConditionalGeneration, TextStreamer,
+  env, pipeline, AutoProcessor, AutoModelForImageTextToText, TextStreamer,
   InterruptableStoppingCriteria, RawImage,
 } from '@huggingface/transformers';
 import { BRAINS, EARS } from './models.js';
+import { downloadWeights, openWeights } from './files.js';
 
 env.allowLocalModels = false;
 env.useWasmCache = false; // the service worker already saves these files
-if (import.meta.env.VITE_MODEL_HOST) env.remoteHost = import.meta.env.VITE_MODEL_HOST; // testing only
 
 let brain = null;
 let ears = null;
@@ -31,16 +31,22 @@ async function hasGpu() {
 async function loadBrain(size) {
   if (brain?.size === size) return;
   if (brain) { const old = brain; brain = null; await old.model.dispose(); }
-  const { id } = BRAINS[size];
   if (!await hasGpu()) throw new Error('no-gpu');
-  const progress_callback = progress('brain');
-  const processor = await AutoProcessor.from_pretrained(id);
-  const model = await Qwen3_5ForConditionalGeneration.from_pretrained(id, {
-    device: 'webgpu',
-    dtype: { embed_tokens: 'q4', vision_encoder: 'q4', decoder_model_merged: 'q4' },
-    progress_callback,
-  });
-  brain = { size, processor, model };
+  const spec = BRAINS[size];
+  const { id, revision } = spec;
+  await downloadWeights(spec, (p) => send('progress', { what: 'brain', ...p }));
+  const processor = await AutoProcessor.from_pretrained(id, { revision });
+  const weights = await openWeights(spec);
+  try {
+    const model = await AutoModelForImageTextToText.from_pretrained(id, {
+      revision,
+      device: 'webgpu',
+      dtype: { embed_tokens: 'q4', vision_encoder: 'q4', decoder_model_merged: 'q4' },
+      use_external_data_format: false, // we supply the weights from disk instead
+      session_options: { externalData: weights.externalData },
+    });
+    brain = { size, processor, model };
+  } finally { weights.close(); }
 }
 
 async function loadEars() {
@@ -51,14 +57,17 @@ async function loadEars() {
 }
 
 async function chat({ messages, image, maxTokens, temperature }) {
-  const { processor, model } = brain;
+  const { processor, model, size } = brain;
   stopper.reset();
   const prompt = processor.apply_chat_template(messages, {
     add_generation_prompt: true, tokenize: false, enable_thinking: false,
   });
-  const inputs = image
-    ? await processor(prompt, [await RawImage.fromBlob(image)])
-    : await processor(prompt);
+  let inputs;
+  if (image) {
+    const picture = await RawImage.fromBlob(image);
+    // The two model families take these arguments in a different order.
+    inputs = size === 'light' ? await processor(picture, prompt, { add_special_tokens: false }) : await processor(prompt, [picture]);
+  } else inputs = processor.tokenizer(prompt, { add_special_tokens: false });
   const streamer = new TextStreamer(processor.tokenizer, {
     skip_prompt: true, skip_special_tokens: true,
     callback_function: (text) => send('token', { text }),
