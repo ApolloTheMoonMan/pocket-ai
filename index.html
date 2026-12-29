@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pocket AI</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pocket AI">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121614" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="./icon-180.png">
+<link rel="icon" href="./icon-512.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+<header>
+  <button id="openChats" class="icon" aria-label="Chats"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+  <h1 id="title"></h1>
+  <button id="newChat" class="icon" aria-label="New chat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="openSettings" class="icon" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button>
+</header>
+<main id="log" aria-live="off"></main>
+<footer id="composer">
+  <div id="status" role="status" hidden></div>
+  <div id="attached" hidden><img id="preview" alt="Attached photo"><button id="unattach" type="button">Remove photo</button></div>
+  <div class="row">
+    <label class="icon" aria-label="Add photo"><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="3"/><circle cx="12" cy="12.5" r="3.4"/><path d="M9 6l1-2h4l1 2"/></svg><input id="photo" type="file" accept="image/*"></label>
+    <textarea id="input" rows="1" placeholder="Ask anything" aria-label="Message"></textarea>
+    <button id="mic" class="icon" aria-label="Record voice"><svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+    <button id="send" class="icon go" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+  </div>
+</footer>
+<dialog id="chatsSheet"><div class="sheet"><div class="bar"><h2>Chats</h2><button data-close>Done</button></div><ul id="chatList"></ul></div></dialog>
+<dialog id="settingsSheet"><div class="sheet"><div class="bar"><h2>Settings</h2><button data-close>Done</button></div><form id="settings" onsubmit="return false">
+  <label>Name<input name="name" maxlength="24" autocomplete="off"></label>
+  <label>How it should behave<textarea name="instructions" rows="3" placeholder="Example: Be blunt. Always give me one clear recommendation."></textarea></label>
+  <label>What it should know about you<textarea name="about" rows="3" placeholder="Stays on this phone."></textarea></label>
+  <label>Reply style<select name="style"><option value="short">Short</option><option value="balanced">Balanced</option><option value="detailed">Detailed</option></select></label>
+  <label>Creativity<select name="temperature"><option value="0">Exact</option><option value="0.6">Balanced</option><option value="0.9">Creative</option></select></label>
+  <label>Longest reply<select name="maxTokens"><option value="256">About 200 words</option><option value="768">About 550 words</option><option value="1536">About 1,100 words</option></select></label>
+  <label class="toggle">Read replies aloud<input type="checkbox" name="speak"></label>
+  <h3>Downloads</h3>
+  <label>AI model<select name="size" id="sizes"></select></label>
+  <div id="models"></div>
+  <p id="space" class="muted"></p>
+  <h3>Your data</h3>
+  <button type="button" id="export">Export all chats</button>
+  <button type="button" id="freeUp">Delete downloaded models</button>
+  <button type="button" id="wipe" class="danger">Erase all chats and settings</button>
+</form></div></dialog>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
